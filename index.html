@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#000000">
+<title>倒计时</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0; padding: 0;
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #000;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+  }
+
+  /* 舞台：始终是「横屏」形状，竖屏时整体旋转 90° */
+  #stage {
+    position: fixed;
+    top: 0; left: 0;
+    transform-origin: 0 0;
+    background: #000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--pad, 16px);
+    overflow: hidden;
+    color: #fff;
+  }
+
+  /* ---------- 顶部：可编辑的 分钟 : 秒数 ---------- */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35em;
+  }
+
+  .topbar input {
+    font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: calc(var(--ui, 16px) * 1.25);
+    font-weight: 700;
+    width: 2.3em;
+    text-align: center;
+    color: #fff;
+    background: #101010;
+    border: 1px solid #2e2e2e;
+    border-radius: 0.6em;
+    padding: 0.28em 0;
+    outline: none;
+    -webkit-user-select: text; user-select: text;
+    transition: border-color .15s, background .15s;
+  }
+  .topbar input:focus {
+    border-color: #16a34a;
+    background: #161616;
+  }
+
+  .topbar .sep {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: calc(var(--ui, 16px) * 1.25);
+    font-weight: 700;
+    color: #444;
+    margin: 0 0.1em;
+  }
+
+  .topbar .unit {
+    font-size: calc(var(--ui, 16px) * 0.78);
+    color: #6b6b6b;
+    margin-right: 0.5em;
+  }
+  .topbar .unit:last-child { margin-right: 0; }
+
+  /* ---------- 中间：超大数字 ---------- */
+  .center {
+    flex: 1 1 auto;
+    align-self: stretch;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #display {
+    font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+    font-size: var(--fs, 120px);
+    line-height: 1;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    color: #ffffff;
+    text-shadow: 0 0 0.05em rgba(255, 255, 255, 0.35);
+    transition: color .15s linear, text-shadow .15s linear;
+  }
+  #display.yellow {
+    color: #ffd400;
+    text-shadow: 0 0 0.05em rgba(255, 212, 0, 0.45);
+  }
+  #display.red {
+    color: #ff2b2b;
+    text-shadow: 0 0 0.05em rgba(255, 43, 43, 0.5);
+  }
+
+  /* ---------- 底部：开始 / 复位 ---------- */
+  .controls {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: nowrap;
+  }
+
+  .btn {
+    font-family: inherit;
+    font-size: var(--ui, 16px);
+    padding: 0.62em 1.5em;
+    border-radius: 999px;
+    border: none;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: transform .08s ease, background .15s, color .15s, opacity .15s;
+  }
+  .btn:active { transform: scale(0.94); }
+
+  .btn-primary { background: #16a34a; color: #fff; }
+  .btn-primary.paused { background: #d99a00; }
+  .btn-primary[disabled] { background: #1f1f1f; color: #555; }
+  .btn-ghost { background: #141414; color: #9a9a9a; border: 1px solid #2e2e2e; }
+  .btn-ghost:active { background: #222; }
+
+  /* ---------- 右下角：低调的全屏小图标 ---------- */
+  .fs-mini {
+    position: absolute;
+    right: calc(var(--pad, 16px) * 0.7);
+    bottom: calc(var(--pad, 16px) * 0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.2em;
+    height: 2.2em;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: #6a6a6a;
+    font-size: calc(var(--ui, 16px) * 0.9);
+    opacity: 0.5;
+    cursor: pointer;
+    z-index: 15;
+    transition: opacity .15s ease, color .15s ease, transform .08s ease;
+  }
+  .fs-mini svg {
+    width: 1.1em;
+    height: 1.1em;
+    display: block;
+    pointer-events: none;
+  }
+  .fs-mini:active {
+    opacity: 0.9;
+    transform: scale(0.9);
+  }
+
+  /* ---------- 提示条 ---------- */
+  #toast {
+    position: absolute;
+    left: 50%;
+    bottom: 3%;
+    transform: translateX(-50%);
+    max-width: 88%;
+    padding: 0.72em 1.15em;
+    background: rgba(20, 20, 20, 0.94);
+    border: 1px solid #333;
+    border-radius: 12px;
+    color: #eee;
+    font-size: calc(var(--ui, 16px) * 0.82);
+    line-height: 1.5;
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .25s ease;
+    z-index: 20;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<div id="stage">
+
+  <!-- 自定义输入：分钟 : 秒 -->
+  <div class="topbar">
+    <input id="minInput" type="text" inputmode="numeric" maxlength="2" value="5" autocomplete="off" autocorrect="off" spellcheck="false">
+    <span class="unit">分</span>
+    <span class="sep">:</span>
+    <input id="secInput" type="text" inputmode="numeric" maxlength="2" value="00" autocomplete="off" autocorrect="off" spellcheck="false">
+    <span class="unit">秒</span>
+  </div>
+
+  <div class="center">
+    <div id="display">05:00</div>
+  </div>
+
+  <div class="controls">
+    <button id="startBtn" class="btn btn-primary">开始</button>
+    <button id="resetBtn" class="btn btn-ghost">复位</button>
+  </div>
+
+  <!-- 右下角低调全屏图标 -->
+  <button id="fsBtn" class="fs-mini" aria-label="全屏"></button>
+
+  <div id="toast"></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var stage    = document.getElementById('stage');
+  var display  = document.getElementById('display');
+  var startBtn = document.getElementById('startBtn');
+  var resetBtn = document.getElementById('resetBtn');
+  var fsBtn    = document.getElementById('fsBtn');
+  var minInput = document.getElementById('minInput');
+  var secInput = document.getElementById('secInput');
+  var toastEl  = document.getElementById('toast');
+
+  /* ---------------- 全屏图标 SVG ---------------- */
+  var ICON_ENTER =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M8 3H5a2 2 0 0 0-2 2v3"/>' +
+    '<path d="M16 3h3a2 2 0 0 1 2 2v3"/>' +
+    '<path d="M16 21h3a2 2 0 0 0 2-2v-3"/>' +
+    '<path d="M8 21H5a2 2 0 0 1-2-2v-3"/>' +
+    '</svg>';
+
+  var ICON_EXIT =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M8 3v3a2 2 0 0 1-2 2H3"/>' +
+    '<path d="M16 3v3a2 2 0 0 0 2 2h3"/>' +
+    '<path d="M16 21v-3a2 2 0 0 1 2-2h3"/>' +
+    '<path d="M8 21v-3a2 2 0 0 0-2-2H3"/>' +
+    '</svg>';
+
+  /* ---------------- 状态 ---------------- */
+  var totalMs     = 5 * 60 * 1000;
+  var remainingMs = totalMs;
+  var running     = false;
+  var endAt       = 0;
+  var rafId       = null;
+  var beeped      = false;
+  var audioCtx    = null;
+  var toastTimer  = null;
+
+  /* ---------------- 横屏布局 ---------------- */
+  function layout() {
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+    var portrait = vh >= vw;
+
+    var sw = portrait ? vh : vw;
+    var sh = portrait ? vw : vh;
+
+    stage.style.width  = sw + 'px';
+    stage.style.height = sh + 'px';
+    stage.style.transform = portrait
+      ? 'translateX(' + vw + 'px) rotate(90deg)'
+      : 'none';
+
+    var fs  = Math.min(sh * 0.58, sw * 0.26);
+    var ui  = Math.max(13, Math.min(20, sh * 0.055));
+    var pad = Math.round(sh * 0.045);
+
+    stage.style.setProperty('--fs',  fs + 'px');
+    stage.style.setProperty('--ui',  ui + 'px');
+    stage.style.setProperty('--pad', pad + 'px');
+  }
+
+  /* ---------------- 提示 ---------------- */
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      toastEl.classList.remove('show');
+    }, 3800);
+  }
+
+  /* ---------------- 音频 ---------------- */
+  function ensureAudio() {
+    if (!audioCtx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+
+  function beep() {
+    ensureAudio();
+    if (!audioCtx) return;
+    var t = audioCtx.currentTime + 0.02;
+    var osc  = audioCtx.createOscillator();
+    var gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(t);
+    osc.stop(t + 0.5);
+  }
+
+  /* ---------------- 显示 ---------------- */
+  function fmt(sec) {
+    var m = Math.floor(sec / 60);
+    var s = sec % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function update() {
+    var sec = Math.max(0, Math.ceil(remainingMs / 1000));
+    display.textContent = fmt(sec);
+
+    var cls = sec <= 10 ? 'red' : (sec <= 60 ? 'yellow' : '');
+    if (display.className !== cls) display.className = cls;
+
+    if (!beeped && totalMs > 60000 && remainingMs <= 60000 && remainingMs > 0) {
+      beeped = true;
+      beep();
+    }
+
+    startBtn.disabled = (totalMs <= 0);
+  }
+
+  /* ---------------- 主循环 ---------------- */
+  function loop() {
+    if (!running) return;
+    remainingMs = endAt - performance.now();
+
+    if (remainingMs <= 0) {
+      remainingMs = 0;
+      running = false;
+      rafId = null;
+      update();
+      startBtn.textContent = '开始';
+      startBtn.classList.remove('paused');
+      return;
+    }
+
+    update();
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function start() {
+    if (totalMs <= 0) return;
+    ensureAudio();
+    if (remainingMs <= 0) {
+      remainingMs = totalMs;
+      beeped = false;
+    }
+    endAt = performance.now() + remainingMs;
+    running = true;
+    startBtn.textContent = '暂停';
+    startBtn.classList.add('paused');
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function pause() {
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = null;
+    remainingMs = Math.max(0, endAt - performance.now());
+    startBtn.textContent = '继续';
+    startBtn.classList.add('paused');
+    update();
+  }
+
+  function reset() {
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = null;
+    remainingMs = totalMs;
+    beeped = false;
+    startBtn.textContent = '开始';
+    startBtn.classList.remove('paused');
+    update();
+  }
+
+  /* ---------------- 输入框 ---------------- */
+  function readValues() {
+    var m = parseInt(minInput.value, 10);
+    var s = parseInt(secInput.value, 10);
+    if (isNaN(m) || m < 0) m = 0;
+    if (m > 99) m = 99;
+    if (isNaN(s) || s < 0) s = 0;
+    if (s > 59) s = 59;
+    return { m: m, s: s };
+  }
+
+  function applyInputs() {
+    var v = readValues();
+    totalMs = (v.m * 60 + v.s) * 1000;
+    reset();
+  }
+
+  function sanitize(el) {
+    el.value = el.value.replace(/\D/g, '').slice(0, 2);
+  }
+
+  function normalize(el, max) {
+    var n = parseInt(el.value, 10);
+    if (isNaN(n) || n < 0) n = 0;
+    if (n > max) n = max;
+    el.value = el === secInput ? (n < 10 ? '0' + n : String(n)) : String(n);
+  }
+
+  [minInput, secInput].forEach(function (el) {
+    el.addEventListener('input', function () {
+      sanitize(el);
+      applyInputs();
+    });
+    el.addEventListener('blur', function () {
+      normalize(el, el === minInput ? 99 : 59);
+      applyInputs();
+      window.scrollTo(0, 0);
+    });
+    el.addEventListener('focus', function () {
+      setTimeout(function () { el.select(); }, 0);
+    });
+  });
+
+  /* ---------------- 全屏 ---------------- */
+  function isFullscreen() {
+    return !!(document.fullscreenElement ||
+              document.webkitFullscreenElement ||
+              document.mozFullScreenElement ||
+              document.msFullscreenElement);
+  }
+
+  function fsSupported() {
+    var el = document.documentElement;
+    return !!(el.requestFullscreen || el.webkitRequestFullscreen ||
+              el.mozRequestFullScreen || el.msRequestFullscreen);
+  }
+
+  function updateFsBtn() {
+    var on = isFullscreen();
+    fsBtn.innerHTML = on ? ICON_EXIT : ICON_ENTER;
+    fsBtn.setAttribute('aria-label', on ? '退出全屏' : '全屏');
+    fsBtn.setAttribute('title', on ? '退出全屏' : '全屏');
+  }
+
+  function requestFs(el) {
+    var fn = el.requestFullscreen || el.webkitRequestFullscreen ||
+             el.mozRequestFullScreen || el.msRequestFullscreen;
+    if (!fn) return null;
+    try {
+      var r = fn.call(el);
+      if (r && typeof r.then === 'function') return r;
+      return Promise.resolve();
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  function exitFs() {
+    var fn = document.exitFullscreen || document.webkitExitFullscreen ||
+             document.mozCancelFullScreen || document.msExitFullscreen;
+    if (!fn) return;
+    try { fn.call(document); } catch (e) {}
+  }
+
+  fsBtn.addEventListener('click', function () {
+    if (isFullscreen()) {
+      exitFs();
+      return;
+    }
+
+    if (!fsSupported()) {
+      showToast('当前浏览器不支持全屏。请点右上角菜单，选“在浏览器中打开”后再试；iPhone 可点“添加到主屏幕”获得全屏效果。');
+      return;
+    }
+
+    var p = requestFs(document.documentElement);
+    if (!p) {
+      showToast('当前浏览器不支持全屏。请点右上角菜单，选“在浏览器中打开”后再试。');
+      return;
+    }
+    p.catch(function () {
+      showToast('进入全屏失败。请点右上角菜单选择“在浏览器中打开”，或使用系统浏览器打开此页面。');
+    });
+  });
+
+  function onFsChange() {
+    updateFsBtn();
+    setTimeout(layout, 60);
+    setTimeout(layout, 300);
+  }
+
+  document.addEventListener('fullscreenchange', onFsChange);
+  document.addEventListener('webkitfullscreenchange', onFsChange);
+  document.addEventListener('mozfullscreenchange', onFsChange);
+  document.addEventListener('MSFullscreenChange', onFsChange);
+
+  /* ---------------- 其他事件 ---------------- */
+  startBtn.addEventListener('click', function () {
+    if (running) pause(); else start();
+  });
+
+  resetBtn.addEventListener('click', reset);
+
+  window.addEventListener('resize', layout);
+  window.addEventListener('orientationchange', function () {
+    setTimeout(layout, 120);
+  });
+
+  /* ---------------- 初始化 ---------------- */
+  layout();
+  update();
+  updateFsBtn();
+  requestAnimationFrame(layout);
+})();
+</script>
+</body>
+</html>
